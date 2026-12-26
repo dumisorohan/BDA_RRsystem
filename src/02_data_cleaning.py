@@ -24,7 +24,7 @@ def create_spark_session():
     return (
         SparkSession.builder
         .appName("YelpDataCleaning")
-        .master("local[*]")
+        .master("local[4]")
         .config("spark.driver.memory", "4g")
         .config("spark.sql.shuffle.partitions", "8")
         .getOrCreate()
@@ -192,12 +192,6 @@ def clean_reviews(reviews, restaurants):
     # Keep valid rating values
     reviews = reviews.filter(
         F.col("stars").between(1, 5)
-    )
-
-    # Remove empty review texts
-    reviews = reviews.filter(
-        F.col("text").isNotNull()
-        & (F.length(F.trim(F.col("text"))) > 0)
     )
 
     # Convert date to timestamp

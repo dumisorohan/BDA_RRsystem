@@ -35,7 +35,7 @@ def create_spark_session():
     return (
         SparkSession.builder
         .appName("YelpRestaurantEDA")
-        .master("local[*]")
+        .master("local[4]")
         .config("spark.driver.memory", "4g")
         .config("spark.sql.shuffle.partitions", "8")
         .getOrCreate()

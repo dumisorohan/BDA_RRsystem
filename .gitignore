@@ -8,6 +8,9 @@ data/raw/
 data/processed/
 data/results/
 data/figures/
+data/models/
+data/recommendations
+
 
 .ipynb_checkpoints/
 .DS_Store

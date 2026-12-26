@@ -1,9 +1,14 @@
 
+import os
+import sys
 from pathlib import Path
 
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
+
+if not Path(os.environ.get("PYSPARK_PYTHON", "")).is_file():
+    os.environ["PYSPARK_PYTHON"] = sys.executable
 
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
@@ -20,6 +25,7 @@ REVIEWS_PATH = BASE_DIR / "data" / "processed" / "reviews"
 
 RESULTS_DIR = BASE_DIR / "data" / "results"
 FIGURES_DIR = BASE_DIR / "data" / "figures"
+MAX_PLOT_ROWS = 100_000
 
 RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 FIGURES_DIR.mkdir(parents=True, exist_ok=True)
@@ -34,7 +40,7 @@ def create_spark_session():
     return (
         SparkSession.builder
         .appName("YelpUsersEDA")
-        .master("local[*]")
+        .master("local[4]")
         .config("spark.driver.memory", "4g")
         .config("spark.sql.shuffle.partitions", "8")
         .getOrCreate()
@@ -49,14 +55,57 @@ def load_data(spark):
 
     print("\nLoading cleaned users and reviews...")
 
-    users = spark.read.parquet(str(USERS_PATH))
+    if not USERS_PATH.exists():
+        raise FileNotFoundError(
+            f"Cleaned user data not found at {USERS_PATH}. "
+            "Run src/02_data_cleaning.py first."
+        )
+    if not REVIEWS_PATH.exists():
+        raise FileNotFoundError(
+            f"Cleaned review data not found at {REVIEWS_PATH}. "
+            "Run src/02_data_cleaning.py first."
+        )
 
+    users = spark.read.parquet(str(USERS_PATH))
     reviews = spark.read.parquet(str(REVIEWS_PATH))
+
+    required_user_columns = {
+        "user_id", "name", "review_count", "average_stars", "fans",
+        "yelping_since"
+    }
+    missing_user_columns = sorted(required_user_columns - set(users.columns))
+    if missing_user_columns:
+        raise ValueError(
+            "User data is missing required columns: "
+            + ", ".join(missing_user_columns)
+        )
+
+    required_review_columns = {"user_id", "stars"}
+    missing_review_columns = sorted(
+        required_review_columns - set(reviews.columns)
+    )
+    if missing_review_columns:
+        raise ValueError(
+            "Review data is missing required columns: "
+            + ", ".join(missing_review_columns)
+        )
 
     print("Users loaded:", users.count())
     print("Reviews loaded:", reviews.count())
 
     return users, reviews
+
+
+def _sample_to_pandas(dataframe, fraction):
+    sample = (
+        dataframe
+        .sample(withReplacement=False, fraction=fraction, seed=42)
+        .limit(MAX_PLOT_ROWS)
+        .toPandas()
+    )
+    if sample.empty:
+        sample = dataframe.limit(MAX_PLOT_ROWS).toPandas()
+    return sample
 
 
 # ============================================================
@@ -226,15 +275,9 @@ def analyze_reviews_per_user(user_activity):
     print("=" * 60)
 
     # Obtain a sample to avoid collecting the entire dataset
-    pdf = (
-        user_activity
-        .select("restaurant_review_count")
-        .sample(
-            withReplacement=False,
-            fraction=0.10,
-            seed=42
-        )
-        .toPandas()
+    pdf = _sample_to_pandas(
+        user_activity.select("restaurant_review_count"),
+        fraction=0.10
     )
 
     pdf.to_csv(
@@ -390,15 +433,9 @@ def analyze_average_user_ratings(user_activity):
     print("\nAVERAGE RESTAURANT RATING PER USER")
     print("=" * 60)
 
-    pdf = (
-        user_activity
-        .select("average_restaurant_rating")
-        .sample(
-            withReplacement=False,
-            fraction=0.15,
-            seed=42
-        )
-        .toPandas()
+    pdf = _sample_to_pandas(
+        user_activity.select("average_restaurant_rating"),
+        fraction=0.15
     )
 
     pdf.to_csv(
